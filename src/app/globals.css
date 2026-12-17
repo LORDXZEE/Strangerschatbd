@@ -1,0 +1,1805 @@
+/* ============================================================
+   Strangers.chat design system
+   Monochrome, hairline-driven, keyboard-safe. Surfaces are liquid
+   glass: monochrome light only (drifting ambient light behind
+   frosted panels, specular top edges, single sheen sweeps) — never
+   color. Motion: 120-160ms state feedback, critical-damped
+   entrances, springs reserved for feature moments (fan-out, wipe).
+   ============================================================ */
+
+* {
+  box-sizing: border-box;
+}
+
+:root {
+  color-scheme: dark;
+  --bg: #0a0b0d;
+  --surface: #111317;
+  --surface-2: #171a20;
+  --hairline: rgba(255, 255, 255, 0.08);
+  --hairline-strong: rgba(255, 255, 255, 0.14);
+  --ink: #f5f7fa;
+  --ink-muted: #9ca3af;
+  --ink-faint: #6b7280;
+  --contrast-ink: #0a0b0d;
+  --danger: #e5484d;
+  --lift-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.32);
+  --press-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  --font-sans: "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --dur: 140ms;
+  --dur-lift: 160ms;
+  --dur-press: 80ms;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.5, 1);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --vvh: 100dvh;
+  /* Liquid glass: fill, blur, specular edges, sheen strength, and the
+     ambient orb field the glass refracts. Light only, never color. */
+  --glass-fill: color-mix(in srgb, var(--surface) 55%, transparent);
+  --spec-top: rgba(255, 255, 255, 0.09);
+  --sheen-1: rgba(255, 255, 255, 0.13);
+  --sheen-2: rgba(255, 255, 255, 0.04);
+  --btn-sheen: rgba(10, 11, 13, 0.16);
+  --orb-1: rgba(255, 255, 255, 0.06);
+  --orb-2: rgba(255, 255, 255, 0.04);
+  --orb-3: rgba(255, 255, 255, 0.025);
+  --light-a: rgba(255, 255, 255, 0.05);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #fafafb;
+  --surface: #f1f2f4;
+  --surface-2: #e8eaed;
+  --hairline: rgba(10, 11, 13, 0.1);
+  --hairline-strong: rgba(10, 11, 13, 0.18);
+  --ink: #0a0b0d;
+  --ink-muted: #5b616e;
+  --ink-faint: #8a909b;
+  --contrast-ink: #fafafb;
+  --lift-shadow: 0 12px 32px rgba(10, 11, 13, 0.16), 0 2px 8px rgba(10, 11, 13, 0.1);
+  --press-shadow: 0 4px 12px rgba(10, 11, 13, 0.12);
+  --glass-fill: color-mix(in srgb, var(--surface) 72%, transparent);
+  --spec-top: rgba(255, 255, 255, 0.85);
+  --sheen-1: rgba(255, 255, 255, 0.85);
+  --sheen-2: rgba(255, 255, 255, 0.3);
+  --btn-sheen: rgba(255, 255, 255, 0.32);
+  --orb-1: rgba(138, 144, 155, 0.18);
+  --orb-2: rgba(138, 144, 155, 0.12);
+  --orb-3: rgba(138, 144, 155, 0.08);
+  --light-a: rgba(10, 11, 13, 0.045);
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+}
+
+/* The canvas color lives on html so the ambient liquid layer can sit at
+   z -1: above the canvas, below every surface. */
+html {
+  background: var(--bg);
+}
+
+body {
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overscroll-behavior-y: none;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--hairline-strong);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+::selection {
+  background: var(--ink);
+  color: var(--contrast-ink);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  letter-spacing: 0.01em;
+}
+
+/* Half-disc theme glyph (no gradients, pure clip). */
+.theme-dot {
+  position: relative;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1px solid var(--ink-muted);
+  flex: none;
+}
+
+.theme-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--ink-muted);
+  clip-path: inset(0 50% 0 0);
+  transition: clip-path var(--dur) var(--ease);
+}
+
+.theme-dot[data-theme="light"]::after {
+  clip-path: inset(0 0 0 50%);
+}
+
+/* ---------- Liquid ambient light ----------
+   Three large monochrome light fields drift slowly behind everything; the
+   frosted surfaces refract them, so glass panels shimmer as the light
+   crosses. Transform-only, pointer-transparent, fully static (or gone)
+   whenever motion or transparency is reduced. */
+
+.liquid {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.liquid .orb {
+  position: absolute;
+  border-radius: 50%;
+  will-change: transform;
+}
+
+.liquid .orb-1 {
+  width: 110vmax;
+  height: 110vmax;
+  left: -32vmax;
+  top: -46vmax;
+  background: radial-gradient(circle, var(--orb-1) 0%, transparent 60%);
+  animation: orb-drift-1 44s ease-in-out infinite alternate;
+}
+
+.liquid .orb-2 {
+  width: 80vmax;
+  height: 80vmax;
+  right: -30vmax;
+  top: 6vmax;
+  background: radial-gradient(circle, var(--orb-2) 0%, transparent 62%);
+  animation: orb-drift-2 56s ease-in-out infinite alternate;
+}
+
+.liquid .orb-3 {
+  width: 64vmax;
+  height: 64vmax;
+  left: 8vmax;
+  bottom: -34vmax;
+  background: radial-gradient(circle, var(--orb-3) 0%, transparent 60%);
+  animation: orb-drift-3 38s ease-in-out infinite alternate;
+}
+
+@keyframes orb-drift-1 {
+  to {
+    transform: translate3d(16vw, 12vh, 0) scale(1.12);
+  }
+}
+
+@keyframes orb-drift-2 {
+  to {
+    transform: translate3d(-12vw, 16vh, 0) scale(0.94);
+  }
+}
+
+@keyframes orb-drift-3 {
+  to {
+    transform: translate3d(10vw, -14vh, 0) scale(1.08);
+  }
+}
+
+/* Point light that tracks the pointer across the hero glass (fx/LiquidLight). */
+.liquid-light {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 360px;
+  height: 360px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--light-a) 0%, transparent 60%);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 420ms var(--ease);
+  will-change: transform;
+}
+
+/* ---------- Entrance choreography ----------
+   Resting elements rise in, critically damped (appearing is not a momentum
+   moment), staggered ~55ms per block. */
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* ---------- Specular sheen ----------
+   One light streak crosses a glass surface as the material arrives, and
+   again under a fine pointer on hover. Monochrome light, <= 13% alpha. */
+
+@keyframes sheen-sweep {
+  from {
+    translate: -130% 0;
+  }
+
+  to {
+    translate: 130% 0;
+  }
+}
+
+/* ---------- Shell ---------- */
+
+.app-shell {
+  min-height: var(--vvh);
+  display: flex;
+  flex-direction: column;
+}
+
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(var(--safe-top) + 12px) 20px 12px;
+  border-bottom: 1px solid var(--hairline);
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  backdrop-filter: blur(22px) saturate(170%);
+  box-shadow: inset 0 1px 0 var(--spec-top);
+}
+
+.app-header .wordmark {
+  font-weight: 600;
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+
+.app-footer {
+  margin-top: auto;
+  padding: 28px 20px calc(var(--safe-bottom) + 20px);
+  border-top: 1px solid var(--hairline);
+}
+
+.app-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: 0.78125rem;
+  color: var(--ink-muted);
+}
+
+.app-footer nav a:hover {
+  color: var(--ink);
+  text-decoration: none;
+  border-bottom: 1px solid var(--hairline-strong);
+}
+
+/* ---------- Buttons ---------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 500;
+  font-size: 0.9375rem;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  padding: 13px 20px;
+  transition:
+    background-color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease),
+    color var(--dur) var(--ease),
+    transform var(--dur-press) var(--ease),
+    box-shadow var(--dur-lift) var(--ease);
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.btn:active {
+  transform: translateY(1px) scale(0.98);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.btn-primary {
+  position: relative;
+  overflow: hidden;
+  background: var(--ink);
+  color: var(--contrast-ink);
+}
+
+.btn-primary::after {
+  /* Light streak: the glass catching light as the pointer passes. */
+  content: "";
+  position: absolute;
+  inset: -20%;
+  background: linear-gradient(105deg, transparent 42%, var(--btn-sheen) 50%, transparent 58%);
+  translate: -80% 0;
+  pointer-events: none;
+}
+
+.btn-primary:hover:not(:disabled) {
+  box-shadow: var(--press-shadow);
+}
+
+.btn-secondary {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--hairline-strong);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--ink-muted);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.btn-danger {
+  background: transparent;
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 60%, transparent);
+}
+
+.btn-block {
+  width: 100%;
+}
+
+.btn-sm {
+  padding: 9px 14px;
+  font-size: 0.84375rem;
+  border-radius: 8px;
+}
+
+/* Sheens only exist for real pointers; touch keeps the press states. */
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary:hover:not(:disabled)::after {
+    animation: sheen-sweep 700ms var(--ease);
+  }
+
+  .toast:hover::after,
+  .carousel-slot .icebreaker:hover::after {
+    animation: sheen-sweep 750ms var(--ease);
+  }
+}
+
+/* ---------- Chips (interest tags, icebreakers) ---------- */
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline-strong);
+  background: color-mix(in srgb, var(--surface) 38%, transparent);
+  backdrop-filter: blur(10px) saturate(145%);
+  box-shadow: inset 0 1px 0 var(--spec-top);
+  color: var(--ink-muted);
+  font-size: 0.875rem;
+  line-height: 1;
+  transition:
+    color var(--dur) var(--ease),
+    background-color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease),
+    transform var(--dur-press) var(--ease),
+    opacity var(--dur) var(--ease),
+    max-width 180ms var(--ease),
+    margin 180ms var(--ease),
+    padding 180ms var(--ease);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chip:hover {
+  color: var(--ink);
+}
+
+.chip:active {
+  transform: scale(0.97);
+}
+
+.chip[data-on="true"] {
+  background: var(--ink);
+  color: var(--contrast-ink);
+  border-color: transparent;
+  /* Selection is a touch moment: a soft settle with a hint of bounce. */
+  animation: chip-settle 260ms var(--ease-spring);
+}
+
+@keyframes chip-settle {
+  from {
+    transform: scale(0.9);
+  }
+}
+
+/* Delete-collapse exit for chips and reply previews. */
+.collapse-exit {
+  max-width: 0;
+  margin-left: 0;
+  margin-right: 0;
+  padding-left: 0;
+  padding-right: 0;
+  opacity: 0;
+  border-width: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* ---------- Segmented control ---------- */
+
+.seg {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface) 42%, transparent);
+  backdrop-filter: blur(10px) saturate(145%);
+  box-shadow: inset 0 1px 0 var(--spec-top);
+}
+
+.seg button {
+  flex: 1;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 0.84375rem;
+  line-height: 1.2;
+  transition:
+    background-color var(--dur) var(--ease),
+    color var(--dur) var(--ease),
+    transform var(--dur-press) var(--ease);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.seg button:active {
+  transform: scale(0.96);
+}
+
+.seg button:hover {
+  color: var(--ink);
+}
+
+.seg button[data-on="true"] {
+  background: var(--ink);
+  color: var(--contrast-ink);
+}
+
+.seg-label {
+  display: block;
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  margin: 0 0 8px 2px;
+}
+
+/* ---------- Forms ---------- */
+
+.field {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface);
+  color: var(--ink);
+  transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease);
+}
+
+.field::placeholder {
+  color: var(--ink-faint);
+}
+
+.field:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--ink) 38%, transparent);
+  background: var(--surface-2);
+}
+
+textarea.field {
+  resize: none;
+  line-height: 1.5;
+}
+
+/* ---------- Hairline structure (instead of cards) ---------- */
+
+.divider {
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  margin: 20px 0;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------- Landing ---------- */
+
+.hero {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 32px 20px 24px;
+}
+
+.hero h1 {
+  font-size: clamp(1.875rem, 6vw, 2.5rem);
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  line-height: 1.08;
+  margin: 0 0 12px;
+}
+
+.hero p {
+  color: var(--ink-muted);
+  font-size: 0.96875rem;
+  max-width: 46ch;
+  margin: 0 0 28px;
+}
+
+.hero > * {
+  animation: rise-in 480ms var(--ease) backwards;
+}
+
+/* The pointer light is scenery, not part of the choreography. */
+.hero > .liquid-light {
+  animation: none;
+}
+
+.hero > *:nth-child(3) {
+  animation-delay: 55ms;
+}
+
+.hero > *:nth-child(4) {
+  animation-delay: 110ms;
+}
+
+.hero > *:nth-child(5) {
+  animation-delay: 165ms;
+}
+
+.hero > *:nth-child(6) {
+  animation-delay: 220ms;
+}
+
+.hero > *:nth-child(7) {
+  animation-delay: 275ms;
+}
+
+.panel {
+  border-top: 1px solid var(--hairline);
+  padding: 22px 0 0;
+}
+
+.panel + .panel {
+  margin-top: 26px;
+}
+
+.how {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 8px 20px 8px;
+}
+
+.how-row {
+  display: flex;
+  gap: 16px;
+  padding: 14px 0;
+  border-top: 1px solid var(--hairline);
+  align-items: baseline;
+}
+
+.how-row p {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 14.5px;
+}
+
+.how-row p strong {
+  color: var(--ink);
+  font-weight: 550;
+}
+
+.how-row {
+  animation: rise-in 480ms var(--ease) backwards;
+}
+
+.how-row:nth-child(1) {
+  animation-delay: 240ms;
+}
+
+.how-row:nth-child(2) {
+  animation-delay: 295ms;
+}
+
+.how-row:nth-child(3) {
+  animation-delay: 350ms;
+}
+
+/* ---------- Waiting ---------- */
+
+.waiting-wrap {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 40px 20px;
+  text-align: center;
+}
+
+.wait-clock {
+  font-family: var(--font-mono);
+  font-size: 2.75rem;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.wait-status {
+  color: var(--ink-muted);
+  margin: 10px 0 6px;
+}
+
+.waiting-wrap > * {
+  animation: rise-in 440ms var(--ease) backwards;
+}
+
+.waiting-wrap > *:nth-child(2) {
+  animation-delay: 55ms;
+}
+
+.waiting-wrap > *:nth-child(3) {
+  animation-delay: 110ms;
+}
+
+.waiting-wrap > *:nth-child(4) {
+  animation-delay: 165ms;
+}
+
+.waiting-wrap > *:nth-child(5) {
+  animation-delay: 220ms;
+}
+
+/* Odometer: rolling digit columns. */
+.odo {
+  display: inline-flex;
+  overflow: hidden;
+  height: 1em;
+  line-height: 1;
+  vertical-align: baseline;
+}
+
+.odo-digit {
+  display: inline-block;
+  overflow: hidden;
+  height: 1em;
+  width: 0.62em;
+}
+
+.odo-strip {
+  display: flex;
+  flex-direction: column;
+  transition: transform 260ms var(--ease);
+  will-change: transform;
+}
+
+.odo-strip span {
+  display: block;
+  height: 1em;
+  line-height: 1;
+  text-align: center;
+}
+
+/* Depth carousel for icebreakers. */
+.carousel {
+  position: relative;
+  height: 150px;
+  perspective: 900px;
+  margin: 26px 0 8px;
+  touch-action: pan-y;
+  cursor: grab;
+  overflow: hidden;
+}
+
+.carousel:active {
+  cursor: grabbing;
+}
+
+.carousel-slot {
+  position: absolute;
+  left: 50%;
+  top: 20px;
+  width: min(400px, 86vw);
+  height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    transform 260ms var(--ease),
+    opacity 260ms var(--ease);
+  will-change: transform, opacity;
+}
+
+/* While a drag is live the cards track the finger 1:1: the transform
+   transition would make them trail the pointer, so only the dimming
+   keeps its fade. */
+.carousel[data-dragging="true"] .carousel-slot {
+  transition: opacity 220ms var(--ease);
+}
+
+.carousel-slot .icebreaker {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+  padding: 18px 22px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 48%, transparent);
+  backdrop-filter: blur(12px) saturate(150%);
+  box-shadow: inset 0 1px 0 var(--spec-top), var(--press-shadow);
+  color: var(--ink);
+  font-size: 0.9375rem;
+  text-align: center;
+  user-select: none;
+  transition:
+    transform var(--dur-press) var(--ease),
+    box-shadow 200ms var(--ease);
+}
+
+/* The centered card is the front pane: brighter edge, deeper shadow. */
+.carousel-slot .icebreaker[aria-hidden="false"] {
+  box-shadow:
+    inset 0 1px 0 var(--spec-top),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.04),
+    0 14px 34px rgba(0, 0, 0, 0.4);
+}
+
+.carousel-slot .icebreaker::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(115deg, transparent 34%, var(--sheen-1) 46%, var(--sheen-2) 56%, transparent 68%);
+  translate: -130% 0;
+  pointer-events: none;
+}
+
+.carousel-slot .icebreaker:active {
+  transform: scale(0.985);
+}
+
+.carousel-dots {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 4px;
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+}
+
+.carousel-dots button {
+  /* 16px hit area, 5px visible dot: touch targets stay honest. */
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 0;
+  padding: 5.5px;
+  background: var(--hairline-strong);
+  background-clip: content-box;
+  transition: background-color var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+
+.carousel-dots button[data-on="true"] {
+  background: var(--ink);
+  transform: scale(1.25);
+}
+
+/* ---------- Room ---------- */
+
+.room-layout {
+  display: flex;
+  flex-direction: column;
+  height: var(--vvh);
+  overflow: hidden;
+}
+
+.room-head {
+  position: relative;
+  flex: none;
+  padding: calc(var(--safe-top) + 12px) 20px 12px;
+  border-bottom: 1px solid var(--hairline);
+  background: color-mix(in srgb, var(--bg) 52%, transparent);
+  backdrop-filter: blur(20px) saturate(170%);
+  box-shadow: inset 0 1px 0 var(--spec-top);
+  touch-action: pan-y;
+  overflow: hidden;
+}
+
+.room-head-drag {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  transition: transform 200ms var(--ease);
+  will-change: transform;
+}
+
+.room-head .who {
+  min-width: 0;
+}
+
+.room-head .who .name {
+  font-weight: 600;
+  font-size: 15.5px;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.room-head .who .meta {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.room-head-actions {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+
+/* The layer revealed while swiping the header. */
+.swipe-reveal {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-muted);
+  font-size: 13.5px;
+  letter-spacing: 0.01em;
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease);
+  pointer-events: none;
+}
+
+.swipe-reveal[data-shown="true"] {
+  opacity: 1;
+}
+
+.room-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px 14px 8px;
+  scroll-behavior: smooth;
+  /* Messages dissolve under the header instead of hitting a hard edge. */
+  mask-image: linear-gradient(to bottom, transparent 0, #000 14px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px);
+}
+
+.room-body .day-sep,
+.system-msg {
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink-faint);
+  padding: 10px 0;
+  user-select: none;
+}
+
+.msg-row {
+  display: flex;
+  flex-direction: column;
+  max-width: 84%;
+  margin: 3px 0;
+  /* Side-aware entrances: each side arrives from its own edge, with a short
+     stagger for the initial history batch (--enter is set inline). */
+  animation: msg-in-left 320ms var(--ease) backwards;
+  animation-delay: calc(var(--enter, 0) * 1ms);
+}
+
+.msg-row[data-side="partner"] {
+  align-self: flex-start;
+}
+
+.msg-row[data-side="you"] {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+
+.bubble {
+  position: relative;
+  padding: 9px 13px 7px;
+  border-radius: 15px;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  word-break: break-word;
+  white-space: pre-wrap;
+  transition:
+    transform var(--dur-lift) var(--ease),
+    box-shadow var(--dur-lift) var(--ease),
+    background-color var(--dur) var(--ease);
+  touch-action: pan-y;
+}
+
+.msg-row[data-side="partner"] .bubble {
+  background: color-mix(in srgb, var(--surface) 62%, transparent);
+  backdrop-filter: blur(10px) saturate(150%);
+  border: 1px solid var(--hairline);
+  border-bottom-left-radius: 6px;
+  box-shadow: inset 0 1px 0 var(--spec-top);
+}
+
+.msg-row[data-side="you"] .bubble {
+  background: color-mix(in srgb, var(--surface-2) 90%, transparent);
+  border: 1px solid var(--hairline-strong);
+  border-bottom-right-radius: 6px;
+  box-shadow: inset 0 1px 0 var(--spec-top);
+}
+
+.msg-row[data-side="you"] {
+  animation-name: msg-in-right;
+}
+
+@keyframes msg-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+}
+
+@keyframes msg-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+
+.bubble .time {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-faint);
+  text-align: right;
+  user-select: none;
+}
+
+.bubble .time[data-pending="true"] {
+  color: var(--ink-faint);
+  opacity: 0.7;
+}
+
+/* Drag lift: press and drag upward to reply. The transform itself is driven
+   inline (1:1 finger follow with rubber-band resistance); CSS only adds the
+   shadow once lifted and freezes transitions while the finger is live. */
+.bubble[data-lift="true"] {
+  box-shadow: inset 0 1px 0 var(--spec-top), var(--lift-shadow);
+  z-index: 5;
+}
+
+.bubble[data-dragging="true"] {
+  transition: none;
+  will-change: transform;
+}
+
+.bubble[data-lift="true"] .lift-hint {
+  opacity: 1;
+}
+
+.lift-hint {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: -24px;
+  font-size: 11.5px;
+  font-family: var(--font-mono);
+  color: var(--ink-muted);
+  background: var(--surface-2);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 6px;
+  padding: 3px 8px;
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.reply-quote {
+  display: flex;
+  align-items: center;
+  max-width: 300px;
+  margin-bottom: 4px;
+  padding: 5px 10px 5px 0;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+  font-size: 12px;
+  color: var(--ink-muted);
+  overflow: hidden;
+  transition:
+    max-width 180ms var(--ease),
+    opacity 180ms var(--ease),
+    margin 180ms var(--ease),
+    padding 180ms var(--ease),
+    border-width 180ms var(--ease);
+}
+
+.msg-row[data-side="you"] .reply-quote {
+  flex-direction: row-reverse;
+  padding: 5px 0 5px 10px;
+}
+
+.reply-quote .excerpt {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+}
+
+.reply-quote button {
+  border: 0;
+  background: none;
+  color: var(--ink-faint);
+  font-size: 12px;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.reply-quote button:hover {
+  color: var(--ink);
+  background: var(--surface-2);
+}
+
+.typing-note {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 4px 2px;
+  font-size: 12.5px;
+  color: var(--ink-muted);
+}
+
+.typing-note .dots {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.typing-note .dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ink-muted);
+  animation: typing-bob 1.1s var(--ease) infinite;
+}
+
+.typing-note .dots i:nth-child(2) {
+  animation-delay: 180ms;
+}
+
+.typing-note .dots i:nth-child(3) {
+  animation-delay: 360ms;
+}
+
+@keyframes typing-bob {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+/* Composer */
+.composer-wrap {
+  flex: none;
+  padding: 10px 14px calc(var(--safe-bottom) + 10px);
+  border-top: 1px solid var(--hairline);
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  backdrop-filter: blur(22px) saturate(170%);
+  box-shadow: inset 0 1px 0 var(--spec-top);
+}
+
+.composer {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+}
+
+.composer textarea {
+  flex: 1;
+  min-height: 44px;
+  max-height: 132px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface);
+  color: var(--ink);
+  line-height: 1.45;
+  box-shadow: inset 0 1px 0 var(--spec-top);
+  resize: none;
+  transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.composer textarea:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--ink) 38%, transparent);
+}
+
+.composer .send {
+  height: 44px;
+  width: 52px;
+  border-radius: 12px;
+  flex: none;
+}
+
+.composer-meta {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  min-height: 18px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+
+/* Grace banner */
+.grace {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--hairline);
+  background: color-mix(in srgb, var(--surface) 46%, transparent);
+  backdrop-filter: blur(12px) saturate(150%);
+  font-size: 13px;
+  color: var(--ink-muted);
+  animation: grace-in 300ms var(--ease);
+}
+
+@keyframes grace-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+.grace .count {
+  font-family: var(--font-mono);
+  color: var(--ink);
+}
+
+/* ---------- Toast stack ---------- */
+
+.toast-host {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--safe-bottom) + 16px);
+  width: min(420px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 90;
+  pointer-events: none;
+}
+
+.toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 64%, transparent);
+  backdrop-filter: blur(18px) saturate(160%);
+  box-shadow: inset 0 1px 0 var(--spec-top), var(--lift-shadow);
+  color: var(--ink);
+  font-size: 0.84375rem;
+  line-height: 1.45;
+  overflow: hidden;
+  transition:
+    transform var(--dur-lift) var(--ease),
+    opacity var(--dur) var(--ease),
+    max-height 220ms var(--ease),
+    margin 220ms var(--ease),
+    padding 220ms var(--ease);
+}
+
+.toast[data-enter="true"] {
+  animation: toast-in 220ms var(--ease);
+}
+
+@keyframes toast-in {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+    backdrop-filter: blur(0);
+  }
+}
+
+/* The material arrives — blur condenses in, then light crosses it once. */
+.toast::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(115deg, transparent 34%, var(--sheen-1) 46%, var(--sheen-2) 56%, transparent 68%);
+  translate: -130% 0;
+  pointer-events: none;
+  animation: sheen-sweep 850ms var(--ease) 180ms backwards;
+}
+
+.toast[data-gone="true"] {
+  max-height: 0;
+  margin: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  border-width: 0;
+  opacity: 0;
+}
+
+.toast .dismiss {
+  border: 0;
+  background: none;
+  color: var(--ink-faint);
+  font-size: 13px;
+  padding: 0 2px;
+  line-height: 1.4;
+}
+
+.toast .dismiss:hover {
+  color: var(--ink);
+}
+
+.toast[data-tone="error"] {
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+}
+
+.toast[data-tone="error"] .lead {
+  color: var(--danger);
+}
+
+.toast .lead {
+  font-weight: 550;
+}
+
+/* ---------- Match fan-out ---------- */
+
+.fan-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 26px;
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
+  backdrop-filter: blur(10px) saturate(140%);
+  transition: opacity 240ms var(--ease);
+}
+
+.fan-overlay[data-gone="true"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.fan-pair {
+  display: flex;
+  align-items: center;
+}
+
+.fan-avatar {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: 0.02em;
+  transition: transform 460ms var(--ease-spring), opacity 300ms var(--ease);
+  will-change: transform;
+}
+
+.fan-avatar.you {
+  background: var(--ink);
+  color: var(--contrast-ink);
+}
+
+.fan-avatar.partner {
+  border: 1px solid var(--hairline-strong);
+  color: var(--ink-muted);
+  background: color-mix(in srgb, var(--surface) 52%, transparent);
+  backdrop-filter: blur(8px);
+  box-shadow: inset 0 1px 0 var(--spec-top);
+}
+
+.fan-caption {
+  display: flex;
+  gap: 34px;
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  transition: opacity 300ms var(--ease);
+}
+
+/* ---------- Checkmark draw ---------- */
+
+.checkdraw {
+  width: 44px;
+  height: 44px;
+}
+
+.checkdraw circle,
+.checkdraw path {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  pathLength: 1;
+  animation: draw 520ms var(--ease) forwards;
+}
+
+.checkdraw circle {
+  animation-delay: 0ms;
+}
+
+.checkdraw path {
+  animation-delay: 220ms;
+}
+
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* ---------- Theme wipe (View Transitions) ---------- */
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 2;
+}
+
+/* ---------- Dialogs ---------- */
+
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  animation: scrim-in 180ms var(--ease);
+}
+
+@keyframes scrim-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.dialog {
+  position: relative;
+  width: min(480px, 100%);
+  max-height: min(84dvh, 640px);
+  overflow-y: auto;
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  backdrop-filter: blur(26px) saturate(160%);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 16px;
+  padding: 22px;
+  box-shadow: inset 0 1px 0 var(--spec-top), var(--lift-shadow);
+  /* Entrances stay critical-damped: a dialog arriving is not a momentum
+     moment, so no overshoot. The blur radius animates too, so the surface
+     reads as material condensing in, not a plain fade. */
+  animation: dialog-in 320ms var(--ease);
+}
+
+@keyframes dialog-in {
+  from {
+    transform: translateY(16px) scale(0.96);
+    opacity: 0;
+    backdrop-filter: blur(0) saturate(100%);
+  }
+}
+
+.dialog::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(115deg, transparent 34%, var(--sheen-1) 46%, var(--sheen-2) 56%, transparent 68%);
+  translate: -130% 0;
+  pointer-events: none;
+  animation: sheen-sweep 900ms var(--ease) 140ms backwards;
+}
+
+/* Exits mirror the entrance path: what arrives from below leaves downward. */
+.scrim[data-closing="true"] {
+  animation: scrim-out 160ms var(--ease) forwards;
+}
+
+@keyframes scrim-out {
+  to {
+    opacity: 0;
+  }
+}
+
+.dialog[data-closing="true"] {
+  animation: dialog-out 160ms var(--ease) forwards;
+}
+
+@keyframes dialog-out {
+  to {
+    transform: translateY(14px) scale(0.98);
+    opacity: 0;
+  }
+}
+
+.dialog h2 {
+  font-size: 1.1875rem;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+  margin: 0 0 6px;
+}
+
+.dialog .sub {
+  color: var(--ink-muted);
+  font-size: 0.84375rem;
+  margin: 0 0 18px;
+}
+
+.radio-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 2px;
+  border-top: 1px solid var(--hairline);
+  cursor: pointer;
+}
+
+.radio-row:first-of-type {
+  border-top: 0;
+}
+
+.radio-row input {
+  accent-color: var(--ink);
+  width: 16px;
+  height: 16px;
+}
+
+.radio-row span {
+  font-size: 14.5px;
+}
+
+/* ---------- Pages: legal, appeal, help, admin ---------- */
+
+.page {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 36px 20px calc(var(--safe-bottom) + 40px);
+}
+
+.page h1 {
+  font-size: 1.625rem;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  margin: 0 0 14px;
+}
+
+.page h2 {
+  font-size: 1.03125rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin: 30px 0 8px;
+}
+
+.page p,
+.page li {
+  color: var(--ink-muted);
+  font-size: 0.90625rem;
+}
+
+.page p {
+  margin: 0 0 12px;
+}
+
+.page ul {
+  padding-left: 20px;
+  margin: 8px 0 14px;
+}
+
+.page li {
+  margin: 6px 0;
+}
+
+.page strong {
+  color: var(--ink);
+}
+
+.banid-box {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 15px;
+  padding: 10px 14px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  margin: 8px 0 16px;
+  user-select: all;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.data-table th {
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-faint);
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--hairline-strong);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.data-table td {
+  padding: 10px;
+  border-bottom: 1px solid var(--hairline);
+  vertical-align: top;
+  color: var(--ink-muted);
+}
+
+.data-table td.strong {
+  color: var(--ink);
+}
+
+/* ---------- Reduced motion, transparency, contrast ---------- */
+
+/* Reduced motion is softer feedback, not zero feedback: slides, springs and
+   loops collapse, while short opacity and color fades survive so state
+   changes stay legible. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+
+  .toast,
+  .dialog,
+  .scrim,
+  .fan-overlay,
+  .bubble,
+  .lift-hint,
+  .swipe-reveal {
+    transition-duration: 150ms !important;
+    animation-duration: 150ms !important;
+  }
+
+  .bubble[data-dragging="true"] {
+    transition: none !important;
+  }
+
+  .odo-strip,
+  .carousel-slot,
+  .carousel-slot .icebreaker {
+    transition: none !important;
+  }
+
+  .typing-note .dots i {
+    animation: none;
+    opacity: 0.55;
+  }
+
+  /* Ambient light stops moving; the room holds still. */
+  .liquid .orb {
+    animation: none;
+  }
+
+  .liquid-light {
+    display: none;
+  }
+}
+
+/* Fog the glass into solid surfaces when transparency is reduced. */
+@media (prefers-reduced-transparency: reduce) {
+  .liquid,
+  .liquid-light {
+    display: none;
+  }
+
+  .app-header,
+  .room-head,
+  .composer-wrap {
+    background: var(--bg);
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  .toast {
+    background: var(--surface);
+    backdrop-filter: none;
+    box-shadow: var(--lift-shadow);
+  }
+
+  .dialog {
+    background: var(--bg);
+    backdrop-filter: none;
+    box-shadow: var(--lift-shadow);
+  }
+
+  .scrim,
+  .fan-overlay {
+    background: var(--bg);
+    backdrop-filter: none;
+  }
+
+  .fan-avatar.partner {
+    background: var(--surface);
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  .grace,
+  .seg,
+  .chip,
+  .msg-row[data-side="partner"] .bubble,
+  .msg-row[data-side="you"] .bubble,
+  .carousel-slot .icebreaker {
+    background: var(--surface);
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  /* No light streaks without the glass to catch them. */
+  .toast::after,
+  .dialog::after,
+  .carousel-slot .icebreaker::after,
+  .btn-primary::after {
+    display: none;
+  }
+}
+
+/* Raise contrast instead of relying on translucency or hairlines alone. */
+@media (prefers-contrast: more) {
+  .bubble,
+  .grace,
+  .chip {
+    border-color: var(--hairline-strong);
+  }
+
+  .toast,
+  .dialog {
+    border-color: var(--ink-muted);
+  }
+}
+
+/* ---------- Small screens ---------- */
+
+@media (max-width: 480px) {
+  .hero {
+    padding-top: 24px;
+  }
+
+  .room-head-actions .btn {
+    padding: 9px 12px;
+    font-size: 13px;
+  }
+
+  .label-short {
+    display: none;
+  }
+
+  @media (max-width: 460px) {
+    .label-long {
+      display: none;
+    }
+
+    .label-short {
+      display: inline;
+    }
+  }
+
+  .msg-row {
+    max-width: 92%;
+  }
+}

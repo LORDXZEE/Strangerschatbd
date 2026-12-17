@@ -1,0 +1,61 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$roomId": {
+        ".read": "auth != null && $roomId.length > 12 && root.child('rooms').child($roomId).child('participants').child(auth.uid).exists()",
+
+        "meta": {
+          ".read": "auth != null && root.child('rooms').child($roomId).child('participants').child(auth.uid).exists()",
+          ".write": false,
+          "state": {
+            ".validate": "newData.isString() && newData.val().length < 8"
+          },
+          "createdAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "graceUntil": {
+            ".validate": "newData.isNumber()"
+          }
+        },
+
+        "participants": {
+          ".read": "auth != null && root.child('rooms').child($roomId).child('participants').child(auth.uid).exists()",
+          "$uid": {
+            ".write": false,
+            ".validate": "newData.isBoolean()"
+          }
+        },
+
+        "presence": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && root.child('rooms').child($roomId).child('participants').child(auth.uid).exists()",
+            ".validate": "newData.isBoolean()"
+          }
+        },
+
+        "typing": {
+          "$uid": {
+            ".read": "auth != null && root.child('rooms').child($roomId).child('participants').child(auth.uid).exists() && $uid !== auth.uid",
+            ".write": "auth != null && auth.uid === $uid && root.child('rooms').child($roomId).child('participants').child(auth.uid).exists()",
+            ".validate": "newData.isNumber() && newData.val() > now - 10000 && newData.val() < now + 60000"
+          }
+        },
+
+        "messages": {
+          ".read": "auth != null && root.child('rooms').child($roomId).child('participants').child(auth.uid).exists()",
+          ".write": false,
+          "$messageId": {
+            ".validate": "newData.hasChildren(['a', 't', 's']) && $messageId.length < 24 && newData.child('a').isString() && newData.child('a').val().length < 80 && newData.child('t').isString() && newData.child('t').val().length <= 500 && newData.child('s').isNumber()"
+          }
+        },
+
+        "$other": {
+          ".read": false,
+          ".write": false
+        }
+      }
+    }
+  }
+}
