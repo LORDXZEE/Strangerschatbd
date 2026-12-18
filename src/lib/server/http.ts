@@ -36,7 +36,7 @@ export function handleRouteError(error: unknown): Response {
   if (error instanceof ApiError) {
     return json({ status: "error", error: error.message }, error.status);
   }
-  console.error("[api] unhandled error:", error);
+  console.error("[api] unhandled error:", error instanceof Error ? error.message : String(error), error instanceof Error ? error.stack : undefined);
   return json(
     { status: "error", error: "Something went wrong on our side. Please try again." },
     503,
