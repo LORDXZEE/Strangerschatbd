@@ -3,13 +3,31 @@
   "name": "strangerschatbd",
   "main": "worker.ts",
   "compatibility_date": "2025-05-05",
-  "compatibility_flags": [
-    "nodejs_compat"
-  ],
+  "compatibility_flags": ["nodejs_compat"],
+
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
+
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true,
+      "persist": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "persist": true,
+      "head_sampling_rate": 1
+    }
+  },
+
+  // Both the ephemeral queue tables and the durable moderation tables
+  // live in this single database.
   "d1_databases": [
     {
       "binding": "DB",
@@ -17,4 +35,11 @@
       "database_id": "07b9f08c-c498-4d86-96be-33dc941a4c69"
     }
   ]
+
+  // Secrets are NOT declared here. Set them with:
+  //   wrangler secret put HASH_SALT
+  //   wrangler secret put FIREBASE_DB_URL
+  //   wrangler secret put FIREBASE_PROJECT_ID
+  //   wrangler secret put FIREBASE_CLIENT_EMAIL
+  //   wrangler secret put FIREBASE_PRIVATE_KEY
 }
