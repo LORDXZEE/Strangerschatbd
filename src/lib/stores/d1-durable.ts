@@ -1,135 +1,85 @@
 /**
- * D1 durable store — drop-in replacement for the Neon durable store.
+ * D1 durable store — moderation, reports, bans, appeals.
  *
- * Implements the exact same interface as `neon.ts` / `sqlite-durable.ts`:
- *   init, q, insertReport, listReports, getReport, getReportMessages,
- *   setReportStatus, insertBan, findActiveBan, getBanByBanId, listBans,
- *   revokeBan, insertAppeal, listAppeals, setAppealStatus
- *
- * Differences from the Neon version:
- *   - placeholders are `?` instead of `$1..$n`
- *   - `.run()` / `.all()` / `.first()` instead of a query promise
- *   - writes are batched where atomicity matters
+ * Replaces the Neon Postgres store. Same method surface, D1 columns.
  */
 
-export type ReportStatus = "open" | "reviewed" | "closed";
-
-export interface ReportMessageInput {
-  authorHash: string;
-  text: string;
-  sentAt: number;
-}
+export type ReportStatus = "open" | "reviewed" | "actioned" | "closed";
+export type BanStatus = "active" | "revoked" | "expired";
+export type AppealStatus = "received" | "reviewing" | "accepted" | "rejected";
 
 export interface ReportInput {
-  reportRef: string;
   roomId: string;
-  reason: string;
-  note: string;
   reporterHash: string;
-  partnerHash: string;
-  messages: ReportMessageInput[];
+  reportedHash: string;
+  reason: string;
+  payload: Record<string, unknown>;
+  messages: { senderHash: string; body: string; createdAt: number }[];
 }
 
 export interface Report {
   id: string;
-  reportRef: string;
   roomId: string;
-  reason: string;
-  note: string;
-  messageCount: number;
-  createdAt: number;
-  status: string;
-}
-
-export interface ReportDetail extends Report {
   reporterHash: string;
-  partnerHash: string;
+  reportedHash: string;
+  reason: string;
+  payload: Record<string, unknown>;
+  status: string;
+  createdAt: number;
 }
 
 export interface ReportMessage {
-  authorHash: string;
-  text: string;
-  sentAt: number;
+  id: string;
+  reportId: string;
+  senderHash: string;
+  body: string;
+  createdAt: number;
 }
 
 export interface Ban {
   id: string;
   banId: string;
+  targetHash: string;
+  userId: string | null;
   reason: string;
-  createdAt: number;
+  status: string;
   expiresAt: number | null;
+  createdAt: number;
   revokedAt: number | null;
 }
 
 export interface Appeal {
   id: string;
+  appealId: string;
   banId: string;
-  note: string;
-  contact: string | null;
-  createdAt: number;
+  appellantHash: string;
+  reason: string;
   status: string;
+  resolutionNote: string | null;
+  createdAt: number;
+  updatedAt: number;
 }
 
-/* ------------------------------------------------------------------ */
-/* Schema — identical to the Postgres DDL, valid SQLite as-is          */
-/* ------------------------------------------------------------------ */
-
-const SCHEMA = [
-  `CREATE TABLE IF NOT EXISTS report_snapshots (
-     id TEXT PRIMARY KEY,
-     report_ref TEXT NOT NULL UNIQUE,
-     room_id TEXT NOT NULL,
-     reason TEXT NOT NULL,
-     note TEXT NOT NULL DEFAULT '',
-     reporter_hash TEXT NOT NULL,
-     partner_hash TEXT NOT NULL,
-     message_count INTEGER NOT NULL,
-     created_at INTEGER NOT NULL,
-     status TEXT NOT NULL DEFAULT 'open'
-   )`,
-  `CREATE TABLE IF NOT EXISTS report_messages (
-     report_id TEXT NOT NULL,
-     seq INTEGER NOT NULL,
-     author_hash TEXT NOT NULL,
-     text TEXT NOT NULL,
-     sent_at INTEGER NOT NULL,
-     PRIMARY KEY (report_id, seq)
-   )`,
-  `CREATE TABLE IF NOT EXISTS bans (
-     id TEXT PRIMARY KEY,
-     ban_id TEXT NOT NULL UNIQUE,
-     identifier_hash TEXT NOT NULL,
-     reason TEXT NOT NULL,
-     created_at INTEGER NOT NULL,
-     expires_at INTEGER,
-     revoked_at INTEGER
-   )`,
-  `CREATE INDEX IF NOT EXISTS idx_bans_identifier ON bans(identifier_hash)`,
-  `CREATE TABLE IF NOT EXISTS appeals (
-     id TEXT PRIMARY KEY,
-     ban_id TEXT NOT NULL,
-     note TEXT NOT NULL,
-     contact TEXT,
-     ip_hash TEXT NOT NULL,
-     created_at INTEGER NOT NULL,
-     status TEXT NOT NULL DEFAULT 'received'
-   )`,
-];
-
-/* ------------------------------------------------------------------ */
-/* Row mappers — mirror s(), t(), u() in the bundled Neon store        */
-/* ------------------------------------------------------------------ */
+function parseJson(value: unknown): Record<string, unknown> {
+  if (typeof value !== "string") return {};
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
 
 function toReport(row: any): Report {
   return {
     id: row.id,
-    reportRef: row.report_ref,
     roomId: row.room_id,
+    reporterHash: row.reporter_hash,
+    reportedHash: row.reported_hash,
     reason: row.reason,
-    note: row.note,
-    messageCount: Number(row.message_count),
-    createdAt: Number(row.created_at),
+    payload: parseJson(row.payload_json),
     status: row.status,
+    createdAt: Number(row.created_at),
   };
 }
 
@@ -137,178 +87,179 @@ function toBan(row: any): Ban {
   return {
     id: row.id,
     banId: row.ban_id,
+    targetHash: row.target_hash,
+    userId: row.user_id ?? null,
     reason: row.reason,
+    status: row.status,
+    expiresAt: row.expires_at === null ? null : Number(row.expires_at),
     createdAt: Number(row.created_at),
-    expiresAt: row.expires_at ?? null,
-    revokedAt: row.revoked_at ?? null,
+    revokedAt: row.revoked_at === null ? null : Number(row.revoked_at),
   };
 }
 
 function toAppeal(row: any): Appeal {
   return {
     id: row.id,
+    appealId: row.appeal_id,
     banId: row.ban_id,
-    note: row.note,
-    contact: row.contact ?? null,
-    createdAt: Number(row.created_at),
+    appellantHash: row.appellant_hash,
+    reason: row.reason,
     status: row.status,
+    resolutionNote: row.resolution_note ?? null,
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at),
   };
 }
 
-/* ------------------------------------------------------------------ */
-/* Store                                                               */
-/* ------------------------------------------------------------------ */
-
 export class D1DurableStore {
-  private db: D1Database;
-  private ready: Promise<void>;
+  constructor(private db: D1Database) {}
 
-  constructor(db: D1Database) {
-    this.db = db;
-    this.ready = this.init();
-  }
+  /* --------------------------- reports -------------------------- */
 
-  async init(): Promise<void> {
-    // D1 has no multi-statement exec on the prepared API; run each DDL
-    // statement through batch(), which is atomic and cheap.
-    await this.db.batch(SCHEMA.map((sql) => this.db.prepare(sql)));
-  }
-
-  /** Generic query helper kept for parity with the Neon store's `q()`. */
-  async q(sql: string, params: unknown[] = []): Promise<any[]> {
-    await this.ready;
-    const stmt = this.db.prepare(sql);
-    const bound = params.length ? stmt.bind(...params) : stmt;
-    const res = await bound.all();
-    return res.results ?? [];
-  }
-
-  /* ---------------------------- reports --------------------------- */
-
-  async insertReport(input: ReportInput): Promise<Report> {
-    await this.ready;
+  async insertReport(input: ReportInput, now: number): Promise<Report> {
     const id = crypto.randomUUID();
-    const createdAt = Date.now();
 
-    const stmts = [
+    const statements = [
       this.db
         .prepare(
           `INSERT INTO report_snapshots
-             (id, report_ref, room_id, reason, note, reporter_hash, partner_hash, message_count, created_at, status)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')`,
+             (id, room_id, reporter_hash, reported_hash, reason, payload_json, status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'open', ?)`,
         )
         .bind(
           id,
-          input.reportRef,
           input.roomId,
-          input.reason,
-          input.note,
           input.reporterHash,
-          input.partnerHash,
-          input.messages.length,
-          createdAt,
+          input.reportedHash,
+          input.reason,
+          JSON.stringify(input.payload),
+          now,
         ),
-      ...input.messages.map((m, seq) =>
+      ...input.messages.map((m) =>
         this.db
           .prepare(
-            `INSERT INTO report_messages (report_id, seq, author_hash, text, sent_at)
+            `INSERT INTO report_messages (id, report_id, sender_hash, body, created_at)
              VALUES (?, ?, ?, ?, ?)`,
           )
-          .bind(id, seq, m.authorHash, m.text, m.sentAt),
+          .bind(crypto.randomUUID(), id, m.senderHash, m.body, m.createdAt),
       ),
     ];
 
-    await this.db.batch(stmts);
+    await this.db.batch(statements);
 
     return {
       id,
-      reportRef: input.reportRef,
       roomId: input.roomId,
+      reporterHash: input.reporterHash,
+      reportedHash: input.reportedHash,
       reason: input.reason,
-      note: input.note,
-      messageCount: input.messages.length,
-      createdAt,
+      payload: input.payload,
       status: "open",
+      createdAt: now,
     };
   }
 
-  async listReports(): Promise<Report[]> {
-    const rows = await this.q(
-      "SELECT * FROM report_snapshots ORDER BY created_at DESC LIMIT 200",
-    );
-    return rows.map(toReport);
+  async listReports(limit = 200): Promise<Report[]> {
+    const res = await this.db
+      .prepare(
+        "SELECT * FROM report_snapshots ORDER BY created_at DESC LIMIT ?",
+      )
+      .bind(limit)
+      .all();
+    return (res.results ?? []).map(toReport);
   }
 
-  async getReport(id: string): Promise<ReportDetail | null> {
-    const rows = await this.q(
-      "SELECT * FROM report_snapshots WHERE id = ? LIMIT 1",
-      [id],
-    );
-    const row = rows[0];
-    if (!row) return null;
-    return {
-      ...toReport(row),
-      reporterHash: String(row.reporter_hash),
-      partnerHash: String(row.partner_hash),
-    };
+  async getReport(id: string): Promise<Report | null> {
+    const row = await this.db
+      .prepare("SELECT * FROM report_snapshots WHERE id = ? LIMIT 1")
+      .bind(id)
+      .first();
+    return row ? toReport(row) : null;
   }
 
   async getReportMessages(reportId: string): Promise<ReportMessage[]> {
-    const rows = await this.q(
-      "SELECT author_hash, text, sent_at FROM report_messages WHERE report_id = ? ORDER BY seq ASC",
-      [reportId],
-    );
-    return rows.map((r) => ({
-      authorHash: String(r.author_hash),
-      text: String(r.text),
-      sentAt: Number(r.sent_at),
+    const res = await this.db
+      .prepare(
+        "SELECT * FROM report_messages WHERE report_id = ? ORDER BY created_at ASC",
+      )
+      .bind(reportId)
+      .all();
+    return (res.results ?? []).map((r: any) => ({
+      id: r.id,
+      reportId: r.report_id,
+      senderHash: r.sender_hash,
+      body: r.body,
+      createdAt: Number(r.created_at),
     }));
   }
 
-  async setReportStatus(id: string, status: ReportStatus | string): Promise<void> {
-    await this.ready;
+  async setReportStatus(id: string, status: ReportStatus): Promise<void> {
     await this.db
       .prepare("UPDATE report_snapshots SET status = ? WHERE id = ?")
       .bind(status, id)
       .run();
   }
 
-  /* ------------------------------ bans ---------------------------- */
+  /* ----------------------------- bans --------------------------- */
 
-  async insertBan(
-    identifierHash: string,
-    reason: string,
-    banId: string,
-    durationMs: number | null,
-    now: number,
-  ): Promise<Ban> {
-    await this.ready;
+  async insertBan(input: {
+    targetHash: string;
+    userId?: string | null;
+    reason: string;
+    durationMs: number | null;
+    now: number;
+  }): Promise<Ban> {
     const id = crypto.randomUUID();
-    const expiresAt = durationMs === null ? null : now + durationMs;
+    const banId = crypto.randomUUID();
+    const expiresAt =
+      input.durationMs === null ? null : input.now + input.durationMs;
 
     await this.db
       .prepare(
-        `INSERT INTO bans (id, ban_id, identifier_hash, reason, created_at, expires_at, revoked_at)
-         VALUES (?, ?, ?, ?, ?, ?, NULL)`,
+        `INSERT INTO bans
+           (id, ban_id, target_hash, user_id, reason, status, expires_at, created_at, revoked_at)
+         VALUES (?, ?, ?, ?, ?, 'active', ?, ?, NULL)`,
       )
-      .bind(id, banId, identifierHash, reason, now, expiresAt)
+      .bind(
+        id,
+        banId,
+        input.targetHash,
+        input.userId ?? null,
+        input.reason,
+        expiresAt,
+        input.now,
+      )
       .run();
 
-    return { id, banId, reason, createdAt: now, expiresAt, revokedAt: null };
+    return {
+      id,
+      banId,
+      targetHash: input.targetHash,
+      userId: input.userId ?? null,
+      reason: input.reason,
+      status: "active",
+      expiresAt,
+      createdAt: input.now,
+      revokedAt: null,
+    };
   }
 
+  /** Returns the newest live ban for any of the supplied hashes. */
   async findActiveBan(
-    identifierHashes: string[],
+    targetHashes: string[],
     now: number,
   ): Promise<Ban | null> {
-    await this.ready;
-    for (const hash of identifierHashes) {
+    for (const hash of targetHashes) {
+      if (!hash) continue;
       const row = await this.db
         .prepare(
           `SELECT * FROM bans
-           WHERE identifier_hash = ? AND revoked_at IS NULL
-             AND (expires_at IS NULL OR expires_at > ?)
-           ORDER BY created_at DESC LIMIT 1`,
+            WHERE target_hash = ?
+              AND status = 'active'
+              AND revoked_at IS NULL
+              AND (expires_at IS NULL OR expires_at > ?)
+            ORDER BY created_at DESC
+            LIMIT 1`,
         )
         .bind(hash, now)
         .first();
@@ -318,71 +269,92 @@ export class D1DurableStore {
   }
 
   async getBanByBanId(banId: string): Promise<Ban | null> {
-    await this.ready;
     const row = await this.db
-      .prepare("SELECT * FROM bans WHERE ban_id = ?")
+      .prepare("SELECT * FROM bans WHERE ban_id = ? LIMIT 1")
       .bind(banId)
       .first();
     return row ? toBan(row) : null;
   }
 
-  async listBans(): Promise<Ban[]> {
-    const rows = await this.q(
-      "SELECT * FROM bans ORDER BY created_at DESC LIMIT 200",
-    );
-    return rows.map(toBan);
+  async listBans(limit = 200): Promise<Ban[]> {
+    const res = await this.db
+      .prepare("SELECT * FROM bans ORDER BY created_at DESC LIMIT ?")
+      .bind(limit)
+      .all();
+    return (res.results ?? []).map(toBan);
   }
 
   async revokeBan(banId: string, now: number): Promise<void> {
-    await this.ready;
     await this.db
-      .prepare("UPDATE bans SET revoked_at = ? WHERE ban_id = ?")
+      .prepare(
+        "UPDATE bans SET status = 'revoked', revoked_at = ? WHERE ban_id = ?",
+      )
       .bind(now, banId)
       .run();
   }
 
-  /* ---------------------------- appeals --------------------------- */
+  /* --------------------------- appeals -------------------------- */
 
   async insertAppeal(input: {
     banId: string;
-    note: string;
-    contact: string | null;
-    ipHash: string;
+    appellantHash: string;
+    reason: string;
+    now: number;
   }): Promise<Appeal> {
-    await this.ready;
     const id = crypto.randomUUID();
-    const createdAt = Date.now();
+    const appealId = crypto.randomUUID();
 
     await this.db
       .prepare(
-        `INSERT INTO appeals (id, ban_id, note, contact, ip_hash, created_at, status)
-         VALUES (?, ?, ?, ?, ?, ?, 'received')`,
+        `INSERT INTO appeals
+           (id, appeal_id, ban_id, appellant_hash, reason, status, resolution_note, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'received', NULL, ?, ?)`,
       )
-      .bind(id, input.banId, input.note, input.contact, input.ipHash, createdAt)
+      .bind(
+        id,
+        appealId,
+        input.banId,
+        input.appellantHash,
+        input.reason,
+        input.now,
+        input.now,
+      )
       .run();
 
     return {
       id,
+      appealId,
       banId: input.banId,
-      note: input.note,
-      contact: input.contact,
-      createdAt,
+      appellantHash: input.appellantHash,
+      reason: input.reason,
       status: "received",
+      resolutionNote: null,
+      createdAt: input.now,
+      updatedAt: input.now,
     };
   }
 
-  async listAppeals(): Promise<Appeal[]> {
-    const rows = await this.q(
-      "SELECT * FROM appeals ORDER BY created_at DESC LIMIT 200",
-    );
-    return rows.map(toAppeal);
+  async listAppeals(limit = 200): Promise<Appeal[]> {
+    const res = await this.db
+      .prepare("SELECT * FROM appeals ORDER BY created_at DESC LIMIT ?")
+      .bind(limit)
+      .all();
+    return (res.results ?? []).map(toAppeal);
   }
 
-  async setAppealStatus(id: string, status: string): Promise<void> {
-    await this.ready;
+  async setAppealStatus(
+    appealId: string,
+    status: AppealStatus,
+    resolutionNote: string | null,
+    now: number,
+  ): Promise<void> {
     await this.db
-      .prepare("UPDATE appeals SET status = ? WHERE id = ?")
-      .bind(status, id)
+      .prepare(
+        `UPDATE appeals
+            SET status = ?, resolution_note = ?, updated_at = ?
+          WHERE appeal_id = ?`,
+      )
+      .bind(status, resolutionNote, now, appealId)
       .run();
   }
 }

@@ -26,8 +26,8 @@
     }
   },
 
-  // Both the ephemeral queue tables and the durable moderation tables
-  // live in this single database.
+  // Single database holds both the ephemeral (matchmaking/rooms) and the
+  // durable (moderation) tables. See db/schema.sql.
   "d1_databases": [
     {
       "binding": "DB",
@@ -36,10 +36,16 @@
     }
   ]
 
-  // Secrets are NOT declared here. Set them with:
-  //   wrangler secret put HASH_SALT
-  //   wrangler secret put FIREBASE_DB_URL
-  //   wrangler secret put FIREBASE_PROJECT_ID
-  //   wrangler secret put FIREBASE_CLIENT_EMAIL
-  //   wrangler secret put FIREBASE_PRIVATE_KEY
+  // Secrets (set with `wrangler secret put <NAME>`, never committed):
+  //   HASH_SALT
+  //   FIREBASE_DB_URL
+  //   FIREBASE_PROJECT_ID
+  //   FIREBASE_CLIENT_EMAIL
+  //   FIREBASE_PRIVATE_KEY
+  //   TURNSTILE_SECRET_TOKEN        (optional)
+  //   WORKOS_API_KEY                (optional)
+  //   WORKOS_CLIENT_ID              (optional)
+  //   WORKOS_COOKIE_PASSWORD        (optional)
+  //   ADMIN_ALLOWED_EMAILS          (optional)
+  //   NEXT_PUBLIC_TURNSTILE_SITE_KEY (build-time variable, not a secret)
 }
