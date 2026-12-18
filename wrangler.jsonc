@@ -3,9 +3,18 @@
   "name": "strangerschatbd",
   "main": "worker.ts",
   "compatibility_date": "2025-05-05",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
-  }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "strangerschatbd",
+      "database_id": "07b9f08c-c498-4d86-96be-33dc941a4c69"
+    }
+  ]
 }
