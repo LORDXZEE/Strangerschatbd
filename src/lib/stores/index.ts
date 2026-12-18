@@ -4,7 +4,7 @@
  * Rules:
  *   ephemeral -> D1 (globalThis.__SC_D1, set by worker.ts)
  *   durable   -> D1
- *   realtime  -> Firebase RTDB when configured, otherwise D1
+ *   realtime  -> D1 (fallback when Firebase is not configured)
  *
  * There is no node:sqlite / filesystem path at all. If __SC_D1 is
  * missing we throw a loud, structured error instead of silently falling
@@ -14,15 +14,10 @@
 import { D1EphemeralStore } from "./d1-ephemeral";
 import { D1DurableStore } from "./d1-durable";
 import { D1RealtimeStore } from "./d1-realtime";
-import { FirebaseRealtimeStore } from "./firebase-realtime";
 
 export interface StoreEnv {
   DB?: D1Database;
   HASH_SALT?: string;
-  FIREBASE_PROJECT_ID?: string;
-  FIREBASE_CLIENT_EMAIL?: string;
-  FIREBASE_PRIVATE_KEY?: string;
-  FIREBASE_DB_URL?: string;
   TURNSTILE_SECRET_TOKEN?: string;
   WORKOS_API_KEY?: string;
   WORKOS_CLIENT_ID?: string;
@@ -33,8 +28,8 @@ export interface StoreEnv {
 export interface Container {
   ephemeral: D1EphemeralStore;
   durable: D1DurableStore;
-  realtime: FirebaseRealtimeStore | D1RealtimeStore;
-  realtimeKind: "firebase" | "d1";
+  realtime: D1RealtimeStore;
+  realtimeKind: "d1";
   env: StoreEnv;
 }
 
@@ -64,21 +59,13 @@ export function getContainer(env: StoreEnv): Container {
     return cached;
   }
 
-  const realtime = FirebaseRealtimeStore.isConfigured(env as Record<string, unknown>)
-    ? new FirebaseRealtimeStore({
-        projectId: env.FIREBASE_PROJECT_ID as string,
-        clientEmail: env.FIREBASE_CLIENT_EMAIL as string,
-        privateKey: env.FIREBASE_PRIVATE_KEY as string,
-        dbUrl: env.FIREBASE_DB_URL as string,
-      })
-    : new D1RealtimeStore(db);
+  const realtime = new D1RealtimeStore(db);
 
   const container: Container = {
     ephemeral: new D1EphemeralStore(db),
     durable: new D1DurableStore(db),
     realtime,
-    realtimeKind:
-      realtime instanceof FirebaseRealtimeStore ? "firebase" : "d1",
+    realtimeKind: "d1",
     env,
   };
 
@@ -86,4 +73,4 @@ export function getContainer(env: StoreEnv): Container {
   return container;
 }
 
-export { D1EphemeralStore, D1DurableStore, D1RealtimeStore, FirebaseRealtimeStore };
+export { D1EphemeralStore, D1DurableStore, D1RealtimeStore };

@@ -6,7 +6,13 @@
  * node:sqlite or the filesystem.
  */
 
-import type { LiveMessage } from "./firebase-realtime";
+export interface LiveMessage {
+  id: string;
+  roomId: string;
+  senderHash: string;
+  body: string;
+  createdAt: number;
+}
 
 export class D1RealtimeStore {
   constructor(private db: D1Database) {}
@@ -18,13 +24,7 @@ export class D1RealtimeStore {
          VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(id) DO NOTHING`,
       )
-      .bind(
-        message.id,
-        message.roomId,
-        message.senderHash,
-        message.body,
-        message.createdAt,
-      )
+      .bind(message.id, message.roomId, message.senderHash, message.body, message.createdAt)
       .run();
   }
 
@@ -32,9 +32,9 @@ export class D1RealtimeStore {
     const res = await this.db
       .prepare(
         `SELECT * FROM live_messages
-          WHERE room_id = ?
-          ORDER BY created_at ASC
-          LIMIT ?`,
+           WHERE room_id = ?
+           ORDER BY created_at ASC
+           LIMIT ?`,
       )
       .bind(roomId, limit)
       .all();

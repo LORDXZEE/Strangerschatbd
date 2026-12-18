@@ -54,6 +54,8 @@ function asString(value: unknown, fallback: string): string {
 }
 
 export const POST = route("api/queue/join", async (request: Request) => {
+  // env is injected by the Workers glue via globalThis.__SC_ENV;
+  // We only need HASH_SALT for session resolution.
   const env = (globalThis as unknown as { __SC_ENV?: Record<string, unknown> })
     .__SC_ENV as any;
 
@@ -83,7 +85,7 @@ export const POST = route("api/queue/join", async (request: Request) => {
     });
   }
 
-  const container = getContainer(env);
+  const container = getContainer();
   const now = Date.now();
 
   // --- Rate limit ------------------------------------------------
